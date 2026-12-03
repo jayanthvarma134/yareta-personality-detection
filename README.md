@@ -2,7 +2,16 @@
 
 A personality detection model for Yareta
 
+## Submission materials
 
+- **Final report:** [reports/project_results_report.md](reports/project_results_report.md)
+- **Video walkthrough:** [Google Drive submission folder](https://drive.google.com/drive/folders/1r4emB4sM5s_lyh76Y1m0Eoo0uzoRh3D4?usp=sharing)
+- **Model artifacts:** [Google Drive submission folder](https://drive.google.com/drive/folders/1r4emB4sM5s_lyh76Y1m0Eoo0uzoRh3D4?usp=sharing)
+
+The shared artifacts are the author's trained artifacts. Place the downloaded
+`artifacts` folder in the project root to use them. If you want to train the
+models yourself, you can generate your own artifacts by following the training
+instructions below; outputs are saved under the root `artifacts` folder.
 
 ## Create the data splits
 
@@ -232,8 +241,3 @@ them. Token estimates use Google's rough four-characters-per-token guidance,
 not the model's exact tokenizer. Check current pricing and update
 `--input-price-usd-per-million` and
 `--output-price-usd-per-million` before running if rates have changed.
-
-## Important:
-
-Model artifacts are currently private, since they are large files. You need to run individual model trainings to generate your own artifacts. Or wait longer to receive the seeded artifacts.
-
