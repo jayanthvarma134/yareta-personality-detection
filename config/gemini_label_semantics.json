@@ -1,0 +1,31 @@
+{
+  "verified": true,
+  "source_or_documentation": "WCPR 2013 dataset guidelines: https://github.com/daureg/wcpr13/blob/master/wcpr13_guidelines.txt (data description and gold-standard label definitions)",
+  "definitions": {
+    "cEXT": {
+      "trait_name": "Extraversion",
+      "y_means": "extravert",
+      "n_means": "shy"
+    },
+    "cNEU": {
+      "trait_name": "Neuroticism",
+      "y_means": "neurotic",
+      "n_means": "secure"
+    },
+    "cAGR": {
+      "trait_name": "Agreeableness",
+      "y_means": "friendly",
+      "n_means": "uncooperative"
+    },
+    "cCON": {
+      "trait_name": "Conscientiousness",
+      "y_means": "precise",
+      "n_means": "careless"
+    },
+    "cOPN": {
+      "trait_name": "Openness",
+      "y_means": "insightful",
+      "n_means": "unimaginative"
+    }
+  }
+}

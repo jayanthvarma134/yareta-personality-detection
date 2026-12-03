@@ -17,3 +17,199 @@ python data\create_splits.py
 
 The root `essays.csv` is left unchanged. Split CSVs retain all source columns, including `#AUTHID` for tracing examples; do not use that ID as a model feature.
 
+## Shared evaluation
+
+`src.evaluation` provides `encode_labels`, `threshold_probabilities`, and `evaluate_multilabel` for the baseline, fine-tuned model, and LLM. It reports per-trait accuracy, precision, recall and positive-class F1, mean per-trait F1, exact-match accuracy, and Hamming loss. Pass `n_bootstrap=1000` to add reproducible essay-level 95% confidence intervals.
+
+Evaluation requires both `true_ids` and `pred_ids`; the IDs must be unique and in exactly matching order. DataFrame label inputs are aligned to `cEXT`, `cNEU`, `cAGR`, `cCON`, `cOPN`; matrix inputs must already use that order. Convert probability outputs with `threshold_probabilities` before evaluating.
+
+Training loss is intentionally separate from this shared metrics module. Longformer's `BCEWithLogitsLoss` is an optimization signal for the fine-tuning loop, while the shared evaluator scores predictions consistently across all three approaches.
+
+Run the evaluation tests with:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+## TF-IDF baseline
+
+The baseline builds word unigram/bigram TF-IDF features, optionally combined
+with character n-grams, and trains one-vs-rest logistic-regression classifiers.
+It fits only on `train.csv`, selects feature and regularization settings by
+mean per-trait F1 on `validation.csv`, and reserves `test.csv` for final
+evaluation.
+
+Run the commands from the repository root:
+
+```powershell
+python -m src.baseline train
+python -m src.baseline test --bootstrap-samples 1000
+python -m src.baseline run_infer --input path\to\essays.csv
+```
+
+For a subset comparison, add `--ids-file path\to\selected_ids.csv` to the
+`test` command. The baseline uses the exact IDs and order from that file.
+
+Training saves the reusable model, metadata, candidate metrics, and plots under
+`artifacts\baseline`. The loss and validation metric plots show the
+regularization sweep (not epoch-by-epoch training). Test predictions, shared
+metrics, and a JSON comparison-table row are written under `results\baseline`.
+The reported baseline cost is local CPU usage with no metered cloud charge;
+measured inference time per 1,000 essays is reported separately.
+
+## Fine-tune Longformer
+
+The Colab workflow is in `Finetune_Longformer.ipynb`; its training and
+evaluation implementation is in `src/finetune_longformer.py`. It fine-tunes
+`allenai/longformer-base-4096` with five independent sigmoid outputs and
+`BCEWithLogitsLoss`. The first token receives global attention, essays are
+truncated only at the model's configured maximum, and validation mean per-trait
+F1 selects the saved checkpoint. The held-out test split is evaluated only in
+the final notebook section.
+
+For Colab, select a GPU runtime and copy the project folder (including `data`,
+`src`, `requirements.txt`, and `requirements-finetune.txt`) to Google Drive.
+Copy the Gemini `selected_ids.csv` into the project folder too if you want to
+compare the models on the same test essays.
+Open the notebook, set `PROJECT_DIR` to that folder, and run the setup,
+training, and test-evaluation sections in order. Colab's installed PyTorch
+build is retained; the optional fine-tuning requirements install the Hugging
+Face and notebook dependencies.
+Keep the output directory on Drive so the checkpoint survives a Colab restart.
+
+The notebook logs token-length/truncation statistics, GPU details, batch loss,
+epoch-level train/validation loss and metrics. It saves the best validation
+checkpoint, training history/curves, test predictions, shared metrics, and a
+comparison-table JSON row. Default settings use a 4,096-token limit, batch size 1, gradient accumulation
+8, mixed precision when supported, and up to three epochs with early stopping.
+If the GPU smoke test runs out of memory, reduce the configured maximum length
+(for example to 2,048) or per-device batch size, then record that change in the
+final report. Reducing gradient accumulation changes the effective batch size
+but usually does not resolve a per-batch out-of-memory error. If Longformer
+still cannot fit or finish in the available runtime, use the planned
+DistilBERT-with-overlapping-windows fallback and document the change rather
+than silently switching architectures.
+
+## Gemini prompted classifier
+
+The Gemini runner is in `src/gemini_classifier.py`. Install its optional
+dependency set with:
+
+```powershell
+python -m pip install -r requirements-gemini.txt
+```
+
+The five class meanings are now recorded from the original
+[WCPR 2013 dataset guidelines](https://github.com/daureg/wcpr13/blob/master/wcpr13_guidelines.txt)
+in `config/gemini_label_semantics.json` (for example, `cEXT: y=extravert,
+n=shy`). The same source describes this corpus as originally collected by
+James Pennebaker, with labels derived from z-scores and converted to classes.
+
+**Important dataset-use restriction:** the WCPR guidelines' Terms of Use say
+that the database cannot be sent to another party and is licensed for
+non-commercial academic research. Sending the essay text to Gemini would
+disclose it to a third party. Public availability and anonymization do not
+override those terms. Do not run API requests on this corpus unless you first
+obtain explicit written authorization that covers the proposed processing and
+the assignment's use. The runner enforces this with
+`GEMINI_DATA_USE_AUTHORIZED=yes`; do not set it based only on the data being
+public. A local request-plan preview does not contact Google and remains safe
+to run:
+
+```powershell
+python -m src.gemini_classifier plan --split test --sample-size 100 --runs 2 --model gemini-3.5-flash-lite
+```
+
+This writes the deterministic ID list, without making API calls, to
+`results\gemini\gemini-3-5-flash-lite-test100-seed42-runs2\selected_ids.csv`.
+Use this file for both local-model evaluations:
+
+```powershell
+python -m src.baseline test --ids-file results\gemini\gemini-3-5-flash-lite-test100-seed42-runs2\selected_ids.csv --results-dir results\baseline\test100
+python -m src.finetune_longformer test --ids-file results\gemini\gemini-3-5-flash-lite-test100-seed42-runs2\selected_ids.csv --results-dir results\longformer\test100
+```
+
+The Longformer CLI requires the saved GPU checkpoint and a CUDA runtime; in
+Colab, set `EVALUATION_IDS_FILE` in the notebook to this same CSV. Each
+prediction CSV contains essay IDs so you can verify the evaluated rows match.
+The Gemini run below also accepts this same `--ids-file`, locking it to exactly
+the list used by the local models.
+
+Once written authorization is in hand, configure the verified project tier and
+keep the API key in an environment/Colab secret manager, never in this
+repository, a notebook, a log, or chat. Google's
+[Gemini API pricing and terms](https://ai.google.dev/gemini-api/docs/pricing)
+say free-tier submitted content may be used to improve products, while paid
+tier content is not. For a free-tier project, explicitly acknowledge that
+policy too:
+
+```powershell
+$env:GEMINI_API_TIER = "free"
+$env:GEMINI_DATA_USE_AUTHORIZED = "yes"
+$env:GEMINI_FREE_TIER_DATA_USE_ACCEPTED = "yes"
+# Set GEMINI_API_KEY through your secret manager.
+python -m src.gemini_classifier run --split test --sample-size 100 --runs 2 --ids-file results\gemini\gemini-3-5-flash-lite-test100-seed42-runs2\selected_ids.csv --model gemini-3.5-flash-lite
+```
+
+For a paid-tier project, use `GEMINI_API_TIER="paid"` and
+`GEMINI_DATA_USE_AUTHORIZED="yes"` instead; the free-tier acknowledgment is
+not needed. `gemini-3.5-flash-lite` is the model ID. In REST, `:generateContent`
+is the method suffix in the URL, not part of that ID. The Python runner calls
+`client.models.generate_content`, with JSON-schema-constrained output and
+locally validated `y`/`n` labels. GenerateContent does not use the Interactions
+API's `store` flag; all provider processing remains subject to Google's terms.
+
+To run all 370 test essays, use `--sample-size all` and a distinct
+`--experiment-name`. Two full passes require up to 740 generation requests.
+The default local safety budgets (12 RPM, 200,000 estimated input TPM and 450
+requests per Pacific day) are deliberately below the quota figures supplied
+for this project; they are not read from the Google project. A local
+`.project_quota.jsonl` ledger under the output root tracks this runner's calls
+across experiment folders, but cannot see usage from AI Studio, other scripts,
+or other computers. Use one process at a time. Check the model-specific active
+limits in AI Studio and tune them explicitly. Input TPM throttling uses
+Google's rough four-characters-per-token estimate; actual token usage from each
+response is saved for cost reporting.
+
+For a one-essay format pilot, first create a validation ID list locally:
+
+```powershell
+python -m src.gemini_classifier plan --split validation --sample-size 1 --runs 1 --experiment-name one-essay-pilot
+```
+
+Only after confirming authorization, run that one essay and inspect
+`results\gemini\one-essay-pilot\gemini_validation_predictions.csv` for the
+validated labels. The raw structured response is in `requests.jsonl`, and
+metrics are in `gemini_validation_run_1_metrics.json`. One essay is a prompt
+and output-format check, not a meaningful performance estimate; use
+`--bootstrap-samples 0` for that pilot.
+
+After completing the authorization and API-key setup above, run:
+
+```powershell
+python -m src.gemini_classifier run --split validation --sample-size 1 --runs 1 --bootstrap-samples 0 --ids-file results\gemini\one-essay-pilot\selected_ids.csv --experiment-name one-essay-pilot --model gemini-3.5-flash-lite --show-predictions
+```
+
+Freeze the prompt,
+model and generation settings before running the test split. Gemini 3.5
+Flash-Lite supports JSON-schema output; the runner also validates the exact
+five keys and `y`/`n` values locally, records bounded retries and resumes only
+successful essay/run pairs. If a process stops after a request starts but before its
+outcome is saved, it stops on resume until you explicitly opt into
+`--retry-unknown`, since that request might already have consumed quota.
+Generation uses a fixed seed, low thinking, and a 256-token output cap, without
+setting a temperature. The seed does not guarantee identical outputs, so
+agreement is measured from the two actual passes.
+
+The runner saves selected IDs, the frozen prompt contract, a manifest, an
+append-only request journal, label-only predictions, per-run metrics,
+run-to-run agreement, token usage, cost estimates and a Results-table row
+under `results/gemini/`. It never writes essay text to its local journal. The
+result row uses run 1; the second run is reported separately for repeatability.
+The estimated cost uses the published Gemini 3.5 Flash-Lite standard paid
+rates ($0.30/1M input tokens and $2.50/1M output tokens, including thought
+tokens). Free-tier token usage is not billed, though the estimate is still
+reported as a paid-list-price equivalent for comparison. Check current pricing
+and update `--input-price-usd-per-million` and
+`--output-price-usd-per-million` before running if rates have changed.
+

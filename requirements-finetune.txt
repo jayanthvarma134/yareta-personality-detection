@@ -1,0 +1,5 @@
+-r requirements.txt
+accelerate>=0.34,<2
+transformers>=4.45,<5
+safetensors>=0.4,<1
+tqdm>=4.66,<5
