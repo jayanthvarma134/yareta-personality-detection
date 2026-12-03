@@ -39,13 +39,14 @@ MODEL_NAME = "allenai/longformer-base-4096"
 class TrainingConfig:
     model_name: str = MODEL_NAME
     max_length: int = 4096
+    chunk_stride: int = 512
     train_batch_size: int = 1
     evaluation_batch_size: int = 1
     gradient_accumulation_steps: int = 8
     pad_to_multiple_of: int = 512
-    max_epochs: int = 3
+    max_epochs: int = 5
     early_stopping_patience: int = 2
-    learning_rate: float = 2e-5
+    learning_rate: float = 1e-5
     weight_decay: float = 0.01
     warmup_ratio: float = 0.06
     max_gradient_norm: float = 1.0
@@ -59,7 +60,7 @@ class TrainingConfig:
 class EncodedEssays:
     def __init__(
         self,
-        encodings: dict[str, list[list[int]]],
+        encodings: dict[str, list[list[list[int]]]],
         labels: np.ndarray | None,
     ) -> None:
         self.encodings = encodings
@@ -70,8 +71,16 @@ class EncodedEssays:
 
     def __getitem__(self, index: int) -> dict[str, Any]:
         item = {
-            "input_ids": self.encodings["input_ids"][index],
-            "attention_mask": self.encodings["attention_mask"][index],
+            "chunks": [
+                {
+                    "input_ids": input_ids,
+                    "attention_mask": attention_mask,
+                }
+                for input_ids, attention_mask in zip(
+                    self.encodings["input_ids"][index],
+                    self.encodings["attention_mask"][index],
+                )
+            ],
         }
         if self.labels is not None:
             item["labels"] = self.labels[index].tolist()
@@ -165,7 +174,12 @@ def _sha256_file(path: Path) -> str:
 
 
 def _token_length_profile(
-    texts: list[str], tokenizer: Any, *, max_length: int, batch_size: int
+    texts: list[str],
+    tokenizer: Any,
+    *,
+    max_length: int,
+    chunk_stride: int,
+    batch_size: int,
 ) -> dict[str, Any]:
     lengths: list[int] = []
     for start in range(0, len(texts), batch_size):
@@ -179,10 +193,17 @@ def _token_length_profile(
         lengths.extend(len(input_ids) for input_ids in encoded["input_ids"])
 
     length_array = np.asarray(lengths, dtype=np.int64)
+    window_step = max_length - chunk_stride
+    excess_tokens = np.maximum(0, length_array - max_length)
+    chunks_per_essay = 1 + np.ceil(excess_tokens / window_step).astype(np.int64)
     return {
         "essays": int(len(length_array)),
         "max_length": int(max_length),
-        "truncated_essays": int(np.count_nonzero(length_array > max_length)),
+        "chunk_stride": int(chunk_stride),
+        "truncated_essays": 0,
+        "windowed_essays": int(np.count_nonzero(length_array > max_length)),
+        "total_chunks": int(chunks_per_essay.sum()),
+        "max_chunks_per_essay": int(chunks_per_essay.max()),
         "p50_tokens": float(np.quantile(length_array, 0.50)),
         "p95_tokens": float(np.quantile(length_array, 0.95)),
         "p99_tokens": float(np.quantile(length_array, 0.99)),
@@ -191,25 +212,46 @@ def _token_length_profile(
 
 
 def _encode_texts(
-    texts: list[str], tokenizer: Any, *, max_length: int
-) -> dict[str, list[list[int]]]:
-    return tokenizer(
+    texts: list[str],
+    tokenizer: Any,
+    *,
+    max_length: int,
+    chunk_stride: int,
+) -> dict[str, list[list[list[int]]]]:
+    encoded = tokenizer(
         texts,
         add_special_tokens=True,
         truncation=True,
         max_length=max_length,
+        stride=chunk_stride,
+        return_overflowing_tokens=True,
         padding=False,
     )
+    grouped = {
+        "input_ids": [[] for _ in texts],
+        "attention_mask": [[] for _ in texts],
+    }
+    sample_mapping = encoded.get("overflow_to_sample_mapping")
+    if sample_mapping is None or len(sample_mapping) != len(encoded["input_ids"]):
+        raise ValueError("Tokenizer did not return valid essay-to-window mappings.")
+    for window_index, sample_index in enumerate(sample_mapping):
+        essay_index = int(sample_index)
+        if not 0 <= essay_index < len(texts):
+            raise ValueError("Tokenizer returned an invalid essay-to-window mapping.")
+        for key in grouped:
+            grouped[key][essay_index].append(encoded[key][window_index])
+    if any(not windows for windows in grouped["input_ids"]):
+        raise ValueError("Tokenizer produced no windows for one or more essays.")
+    return grouped
 
 
 def _make_collator(tokenizer: Any, torch: Any, *, pad_to_multiple_of: int) -> Any:
     def collate(examples: list[dict[str, Any]]) -> dict[str, Any]:
+        chunk_counts = [len(example["chunks"]) for example in examples]
         features = [
-            {
-                "input_ids": example["input_ids"],
-                "attention_mask": example["attention_mask"],
-            }
+            chunk
             for example in examples
+            for chunk in example["chunks"]
         ]
         batch = tokenizer.pad(
             features,
@@ -220,6 +262,7 @@ def _make_collator(tokenizer: Any, torch: Any, *, pad_to_multiple_of: int) -> An
         global_attention_mask = torch.zeros_like(batch["attention_mask"])
         global_attention_mask[:, 0] = 1
         batch["global_attention_mask"] = global_attention_mask
+        batch["chunk_counts"] = chunk_counts
         if "labels" in examples[0]:
             batch["labels"] = torch.tensor(
                 [example["labels"] for example in examples],
@@ -230,6 +273,78 @@ def _make_collator(tokenizer: Any, torch: Any, *, pad_to_multiple_of: int) -> An
     return collate
 
 
+def _aggregate_chunk_logits(chunk_logits: Any, chunk_counts: list[int], torch: Any) -> Any:
+    if not chunk_counts or any(count < 1 for count in chunk_counts):
+        raise ValueError("Every essay must have at least one encoded window.")
+    if sum(chunk_counts) != int(chunk_logits.shape[0]):
+        raise ValueError(
+            "The number of chunk logits does not match the essay window counts."
+        )
+    return torch.stack(
+        [essay_logits.mean(dim=0) for essay_logits in torch.split(chunk_logits, chunk_counts)]
+    )
+
+
+def _forward_window_logits(
+    model: Any,
+    inputs: dict[str, Any],
+    chunk_counts: list[int],
+    torch: Any,
+) -> Any:
+    window_count = int(inputs["input_ids"].shape[0])
+    if not chunk_counts or sum(chunk_counts) != window_count:
+        raise ValueError("Window inputs do not align with the essay window counts.")
+    window_logits = []
+    for window_index in range(window_count):
+        one_window = {
+            key: value[window_index : window_index + 1]
+            for key, value in inputs.items()
+        }
+        window_logits.append(model(**one_window).logits)
+    return torch.cat(window_logits, dim=0)
+
+
+def _select_calibrated_thresholds(
+    labels: np.ndarray, probabilities: np.ndarray
+) -> tuple[list[float], list[float]]:
+    labels = np.asarray(labels)
+    probabilities = np.asarray(probabilities, dtype=np.float64)
+    if labels.ndim != 2 or probabilities.shape != labels.shape:
+        raise ValueError("Labels and probabilities must be aligned 2D arrays.")
+    if not np.isfinite(probabilities).all() or (
+        (probabilities < 0) | (probabilities > 1)
+    ).any():
+        raise ValueError("Probabilities must be finite values between zero and one.")
+    if not np.isin(labels, (0, 1)).all():
+        raise ValueError("Threshold calibration labels must be binary.")
+
+    thresholds: list[float] = []
+    macro_f1_scores: list[float] = []
+    candidates = np.linspace(0.10, 0.90, 81)
+    for label_index in range(labels.shape[1]):
+        truth = labels[:, label_index].astype(bool)
+        best_threshold = 0.5
+        best_score = -1.0
+        for threshold in candidates:
+            predicted = probabilities[:, label_index] >= threshold
+            tp = int(np.count_nonzero(predicted & truth))
+            fp = int(np.count_nonzero(predicted & ~truth))
+            fn = int(np.count_nonzero(~predicted & truth))
+            tn = int(np.count_nonzero(~predicted & ~truth))
+            positive_f1 = 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else 0.0
+            negative_f1 = 2 * tn / (2 * tn + fp + fn) if 2 * tn + fp + fn else 0.0
+            score = (positive_f1 + negative_f1) / 2
+            if score > best_score + 1e-12 or (
+                abs(score - best_score) <= 1e-12
+                and abs(threshold - 0.5) < abs(best_threshold - 0.5)
+            ):
+                best_threshold = float(threshold)
+                best_score = score
+        thresholds.append(best_threshold)
+        macro_f1_scores.append(best_score)
+    return thresholds, macro_f1_scores
+
+
 def _validate_config(config: TrainingConfig) -> None:
     if config.pad_to_multiple_of <= 0:
         raise ValueError("pad_to_multiple_of must be positive.")
@@ -237,6 +352,8 @@ def _validate_config(config: TrainingConfig) -> None:
         raise ValueError(
             "max_length must be at least 512 and divisible by pad_to_multiple_of."
         )
+    if config.chunk_stride < 0 or config.chunk_stride >= config.max_length - 2:
+        raise ValueError("chunk_stride must be nonnegative and smaller than max_length - 2.")
     if config.train_batch_size <= 0 or config.evaluation_batch_size <= 0:
         raise ValueError("Batch sizes must be positive.")
     if config.gradient_accumulation_steps <= 0:
@@ -296,9 +413,15 @@ def _make_loader(
         texts,
         tokenizer,
         max_length=config.max_length,
+        chunk_stride=config.chunk_stride,
         batch_size=config.token_length_batch_size,
     )
-    encodings = _encode_texts(texts, tokenizer, max_length=config.max_length)
+    encodings = _encode_texts(
+        texts,
+        tokenizer,
+        max_length=config.max_length,
+        chunk_stride=config.chunk_stride,
+    )
     labels = (
         encode_labels(frame.loc[:, LABEL_COLUMNS]).astype(np.float32)
         if include_labels
@@ -343,17 +466,23 @@ def _evaluate_loader(
     with torch.inference_mode():
         for batch in loader:
             labels = batch.pop("labels").to(device, non_blocking=True)
+            chunk_counts = batch.pop("chunk_counts")
             inputs = {
                 key: value.to(device, non_blocking=True)
                 for key, value in batch.items()
             }
             with _autocast(torch, amp_dtype):
-                outputs = model(**inputs)
-                loss = loss_function(outputs.logits.float(), labels)
+                chunk_logits = _forward_window_logits(
+                    model, inputs, chunk_counts, torch
+                )
+                essay_logits = _aggregate_chunk_logits(
+                    chunk_logits.float(), chunk_counts, torch
+                )
+                loss = loss_function(essay_logits, labels)
             batch_size = int(labels.shape[0])
             total_loss += float(loss.item()) * batch_size
             total_essays += batch_size
-            probabilities = torch.sigmoid(outputs.logits.float())
+            probabilities = torch.sigmoid(essay_logits)
             probability_batches.append(probabilities.cpu().numpy())
 
     all_probabilities = np.concatenate(probability_batches, axis=0)
@@ -423,22 +552,26 @@ def _smoke_test(
     model.train()
     batch = next(iter(loader))
     labels = batch.pop("labels").to(device)
+    chunk_counts = batch.pop("chunk_counts")
     inputs = {key: value.to(device) for key, value in batch.items()}
     model.zero_grad(set_to_none=True)
     with _autocast(torch, amp_dtype):
-        outputs = model(**inputs)
-        loss = torch.nn.BCEWithLogitsLoss()(outputs.logits.float(), labels)
-    if outputs.logits.shape != labels.shape:
+        chunk_logits = _forward_window_logits(model, inputs, chunk_counts, torch)
+        essay_logits = _aggregate_chunk_logits(
+            chunk_logits.float(), chunk_counts, torch
+        )
+        loss = torch.nn.BCEWithLogitsLoss()(essay_logits, labels)
+    if essay_logits.shape != labels.shape:
         raise ValueError(
             f"Expected logits shape {tuple(labels.shape)}, "
-            f"received {tuple(outputs.logits.shape)}."
+            f"received {tuple(essay_logits.shape)}."
         )
     loss.backward()
     model.zero_grad(set_to_none=True)
     torch.cuda.synchronize()
     LOGGER.info(
         "Smoke test passed: logits=%s, BCE loss=%.4f.",
-        tuple(outputs.logits.shape),
+        tuple(essay_logits.shape),
         float(loss.item()),
     )
 
@@ -508,16 +641,20 @@ def train_longformer(
     )
     LOGGER.info(
         "Token lengths (including special tokens): train p50/p95/p99/max=%s/%s/%s/%s; "
-        "truncated=%d/%d; validation truncated=%d/%d at max_length=%d.",
+        "windowed=%d/%d into %d chunks; validation windowed=%d/%d into %d chunks "
+        "at max_length=%d and overlap=%d.",
         train_token_profile["p50_tokens"],
         train_token_profile["p95_tokens"],
         train_token_profile["p99_tokens"],
         train_token_profile["max_tokens"],
-        train_token_profile["truncated_essays"],
+        train_token_profile["windowed_essays"],
         train_token_profile["essays"],
-        validation_token_profile["truncated_essays"],
+        train_token_profile["total_chunks"],
+        validation_token_profile["windowed_essays"],
         validation_token_profile["essays"],
+        validation_token_profile["total_chunks"],
         config.max_length,
+        config.chunk_stride,
     )
 
     use_bfloat16 = torch.cuda.is_bf16_supported()
@@ -562,6 +699,7 @@ def train_longformer(
     best_model_dir = artifact_dir / "best_model"
     history: list[dict[str, Any]] = []
     best_validation_f1 = -1.0
+    best_validation_probabilities: np.ndarray | None = None
     best_epoch = 0
     epochs_without_improvement = 0
     global_optimizer_step = 0
@@ -582,13 +720,19 @@ def train_longformer(
         )
         for batch_index, batch in progress:
             labels = batch.pop("labels").to(device, non_blocking=True)
+            chunk_counts = batch.pop("chunk_counts")
             inputs = {
                 key: value.to(device, non_blocking=True)
                 for key, value in batch.items()
             }
             with _autocast(torch, amp_dtype):
-                outputs = model(**inputs)
-                loss = loss_function(outputs.logits.float(), labels)
+                chunk_logits = _forward_window_logits(
+                    model, inputs, chunk_counts, torch
+                )
+                essay_logits = _aggregate_chunk_logits(
+                    chunk_logits.float(), chunk_counts, torch
+                )
+                loss = loss_function(essay_logits, labels)
 
             batch_size = int(labels.shape[0])
             total_train_loss += float(loss.item()) * batch_size
@@ -638,7 +782,7 @@ def train_longformer(
             )
 
         train_loss = total_train_loss / total_train_essays
-        validation_metrics, _, validation_loss = _evaluate_loader(
+        validation_metrics, validation_probabilities, validation_loss = _evaluate_loader(
             model,
             validation_loader,
             validation_frame,
@@ -680,6 +824,7 @@ def train_longformer(
 
         if validation_metrics["mean_trait_f1"] > best_validation_f1:
             best_validation_f1 = validation_metrics["mean_trait_f1"]
+            best_validation_probabilities = validation_probabilities.copy()
             best_epoch = epoch
             epochs_without_improvement = 0
             best_model_dir.mkdir(parents=True, exist_ok=True)
@@ -699,6 +844,20 @@ def train_longformer(
                 )
                 break
 
+    if best_validation_probabilities is None:
+        raise RuntimeError("Training did not produce validation probabilities.")
+    validation_labels = encode_labels(validation_frame.loc[:, LABEL_COLUMNS])
+    calibrated_thresholds, validation_macro_f1 = _select_calibrated_thresholds(
+        validation_labels,
+        best_validation_probabilities,
+    )
+    LOGGER.info(
+        "Validation-calibrated thresholds (EXT/NEU/AGR/CON/OPN): %s; "
+        "per-trait macro F1: %s.",
+        [round(value, 3) for value in calibrated_thresholds],
+        [round(value, 3) for value in validation_macro_f1],
+    )
+
     total_training_seconds = time.perf_counter() - training_started
     history_path = artifact_dir / "training_history.csv"
     pd.DataFrame(history).to_csv(history_path, index=False)
@@ -708,6 +867,9 @@ def train_longformer(
         "model_name": config.model_name,
         "best_epoch": best_epoch,
         "best_validation_mean_trait_f1": best_validation_f1,
+        "calibrated_thresholds": calibrated_thresholds,
+        "threshold_selection_metric": "per-trait macro F1 on validation",
+        "validation_per_trait_macro_f1_at_calibrated_thresholds": validation_macro_f1,
         "training_essays": len(train_frame),
         "validation_essays": len(validation_frame),
         "train_token_lengths": train_token_profile,
@@ -811,6 +973,14 @@ def evaluate_longformer(
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     config_values = metadata["training_config"]
     config = TrainingConfig(**config_values)
+    calibrated_thresholds = metadata.get(
+        "calibrated_thresholds", [0.5] * len(LABEL_COLUMNS)
+    )
+    if (
+        len(calibrated_thresholds) != len(LABEL_COLUMNS)
+        or any(not 0 <= float(value) <= 1 for value in calibrated_thresholds)
+    ):
+        raise ValueError("Saved calibrated thresholds are invalid.")
     model, tokenizer = _load_saved_model(
         artifact_dir,
         torch,
@@ -823,6 +993,7 @@ def evaluate_longformer(
         test_texts,
         tokenizer,
         max_length=config.max_length,
+        chunk_stride=config.chunk_stride,
         batch_size=config.token_length_batch_size,
     )
 
@@ -830,7 +1001,10 @@ def evaluate_longformer(
     torch.cuda.synchronize()
     inference_started = time.perf_counter()
     test_encodings = _encode_texts(
-        test_texts, tokenizer, max_length=config.max_length
+        test_texts,
+        tokenizer,
+        max_length=config.max_length,
+        chunk_stride=config.chunk_stride,
     )
     test_dataset = EncodedEssays(test_encodings, labels=None)
     test_loader = DataLoader(
@@ -848,19 +1022,24 @@ def evaluate_longformer(
     amp_dtype = torch.bfloat16 if use_bfloat16 else torch.float16
     with torch.inference_mode():
         for batch in test_loader:
+            chunk_counts = batch.pop("chunk_counts")
             inputs = {
                 key: value.to(device, non_blocking=True)
                 for key, value in batch.items()
             }
             with _autocast(torch, amp_dtype):
-                outputs = model(**inputs)
+                chunk_logits = _forward_window_logits(
+                    model, inputs, chunk_counts, torch
+                )
             probability_batches.append(
-                torch.sigmoid(outputs.logits.float()).cpu().numpy()
+                torch.sigmoid(
+                    _aggregate_chunk_logits(chunk_logits.float(), chunk_counts, torch)
+                ).cpu().numpy()
             )
     torch.cuda.synchronize()
     inference_seconds = time.perf_counter() - inference_started
     probabilities = np.concatenate(probability_batches, axis=0)
-    predictions = threshold_probabilities(probabilities, 0.5)
+    predictions = threshold_probabilities(probabilities, calibrated_thresholds)
     true_labels = encode_labels(test_frame.loc[:, LABEL_COLUMNS])
     essay_ids = test_frame[ID_COLUMN].tolist()
     metrics = evaluate_multilabel(
@@ -906,8 +1085,14 @@ def evaluate_longformer(
         "accuracy_per_trait_EXT_NEU_AGR_CON_OPN": accuracy_values,
         "f1_per_trait_EXT_NEU_AGR_CON_OPN": f1_values,
         "mean_trait_f1": metrics["mean_trait_f1"],
+        "mean_trait_macro_f1": metrics["mean_trait_macro_f1"],
+        "mean_trait_balanced_accuracy": metrics["mean_trait_balanced_accuracy"],
         "exact_match_accuracy": metrics["exact_match_accuracy"],
         "hamming_loss": metrics["hamming_loss"],
+        "classification_thresholds": {
+            label: float(calibrated_thresholds[index])
+            for index, label in enumerate(LABEL_COLUMNS)
+        },
         "cost_per_1000_essays": cost_description,
         "estimated_inference_cost_per_1000_usd": estimated_cost,
         "inference_gpu": torch.cuda.get_device_name(0),
@@ -921,6 +1106,10 @@ def evaluate_longformer(
     test_metadata = {
         "test_csv_sha256": _sha256_file(test_path),
         "test_token_lengths": test_token_profile,
+        "classification_thresholds": {
+            label: float(calibrated_thresholds[index])
+            for index, label in enumerate(LABEL_COLUMNS)
+        },
         "n_bootstrap": n_bootstrap,
         "inference_seconds": inference_seconds,
         "inference_seconds_per_1000_essays": seconds_per_1000,
@@ -940,6 +1129,11 @@ def evaluate_longformer(
     print("Accuracy per trait: " + " / ".join(f"{x:.3f}" for x in accuracy_values))
     print("F1 per trait: " + " / ".join(f"{x:.3f}" for x in f1_values))
     print(f"Mean trait F1: {metrics['mean_trait_f1']:.3f}")
+    print(f"Mean trait macro F1: {metrics['mean_trait_macro_f1']:.3f}")
+    print(
+        "Mean trait balanced accuracy: "
+        f"{metrics['mean_trait_balanced_accuracy']:.3f}"
+    )
     print(f"Exact-match accuracy: {metrics['exact_match_accuracy']:.3f}")
     print(f"Hamming loss: {metrics['hamming_loss']:.3f}")
     print(

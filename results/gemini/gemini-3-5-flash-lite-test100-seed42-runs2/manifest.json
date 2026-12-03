@@ -1,0 +1,30 @@
+{
+  "experiment_fingerprint": "7dac7a192b080c9013fcffc00e827f5d97a0ce2525f1b1baf77443074976d0af",
+  "created_utc": "2026-12-03T10:56:06.379091+00:00",
+  "split": "test",
+  "essays_selected": 100,
+  "selected_ids_sha256": "06a08d0af4cc399ecabc289fc4e4e60329b1dce7d58c609343fa041eaeb5ddf4",
+  "seed": 42,
+  "runs": 2,
+  "model": "gemini-3.5-flash-lite",
+  "prompt_hash": "5bef1176a9d7f7cf940b5468e0647ee716634ab71604853844b9093c59e859fc",
+  "generation_config": {
+    "thinking_level": "low",
+    "max_output_tokens": 256,
+    "seed": 42
+  },
+  "quota_budgets": {
+    "requests_per_minute": 12,
+    "estimated_input_tokens_per_minute": 200000,
+    "requests_per_pacific_day": 450
+  },
+  "bootstrap_samples": 1000,
+  "request_timeout_seconds": 120.0,
+  "max_attempts_per_pair": 3,
+  "quota_note": "These are local safety budgets, not a readout of the active Google project quotas. Verify active limits in AI Studio.",
+  "label_semantics_source": "WCPR 2013 dataset guidelines: https://github.com/daureg/wcpr13/blob/master/wcpr13_guidelines.txt (data description and gold-standard label definitions)",
+  "essay_text_sent_to_api": true,
+  "api_method": "models.generate_content",
+  "provider_data_processing": "Subject to Google's current Gemini API terms and selected tier; GenerateContent does not use the Interactions API store flag.",
+  "google_genai_version": "2.34.0"
+}

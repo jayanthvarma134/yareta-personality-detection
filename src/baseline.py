@@ -521,6 +521,8 @@ def test_baseline(
         "accuracy_per_trait_EXT_NEU_AGR_CON_OPN": accuracy_values,
         "f1_per_trait_EXT_NEU_AGR_CON_OPN": f1_values,
         "mean_trait_f1": metrics["mean_trait_f1"],
+        "mean_trait_macro_f1": metrics["mean_trait_macro_f1"],
+        "mean_trait_balanced_accuracy": metrics["mean_trait_balanced_accuracy"],
         "exact_match_accuracy": metrics["exact_match_accuracy"],
         "hamming_loss": metrics["hamming_loss"],
         "cost_per_1000_essays": "Local CPU; no metered cloud charge",
@@ -543,6 +545,11 @@ def test_baseline(
         f"({seconds_per_1000:.2f} inference seconds)"
     )
     print(f"Mean trait F1: {metrics['mean_trait_f1']:.3f}")
+    print(f"Mean trait macro F1: {metrics['mean_trait_macro_f1']:.3f}")
+    print(
+        "Mean trait balanced accuracy: "
+        f"{metrics['mean_trait_balanced_accuracy']:.3f}"
+    )
     print(f"Exact-match accuracy: {metrics['exact_match_accuracy']:.3f}")
     print(f"Hamming loss: {metrics['hamming_loss']:.3f}")
     if "confidence_intervals" in metrics:

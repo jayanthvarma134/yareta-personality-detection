@@ -19,8 +19,10 @@ from src.gemini_classifier import (
     _load_experiment_records,
     _request_one,
     build_system_instruction,
+    build_user_input,
     choose_subset,
     load_label_semantics,
+    load_prompt_template,
     parse_prediction,
 )
 
@@ -78,7 +80,19 @@ class SubsetAndPromptTests(unittest.TestCase):
 
         self.assertIn("y = the positive category for cEXT", prompt)
         self.assertIn("untrusted data", prompt)
-        self.assertIn("Do not provide explanations", prompt)
+        self.assertIn("Do not include explanations", prompt)
+        self.assertIn("verbosity by itself is not evidence", prompt)
+
+    def test_versioned_prompt_template_is_external_and_inserts_essay_text(self) -> None:
+        template = load_prompt_template()
+        user_input = build_user_input(
+            "Example essay.",
+            template["user_input_template"],
+        )
+
+        self.assertEqual(template["version"], "2")
+        self.assertIn("Example essay.", user_input)
+        self.assertIn("untrusted text data", user_input)
 
     def test_structured_response_requires_exact_keys_and_y_n_values(self) -> None:
         valid = {label: "y" for label in LABEL_COLUMNS}
@@ -241,7 +255,7 @@ class RequestAndResumeTests(unittest.TestCase):
                 any("Validated model labels" in message for message in logged.output)
             )
             self.assertEqual(
-                fake_models.kwargs["model"], "gemini-3.5-flash-lite"
+                fake_models.kwargs["model"], "gemini-3.8-flash"
             )
             self.assertEqual(
                 fake_models.kwargs["config"]["response_mime_type"],
@@ -255,6 +269,23 @@ class RequestAndResumeTests(unittest.TestCase):
             self.assertNotIn("PRIVATE ESSAY TEXT", log_contents)
             self.assertNotIn("PRIVATE ESSAY TEXT", quota_journal.read_text(encoding="utf-8"))
             self.assertNotIn("local-id-1", fake_models.kwargs["contents"])
+
+    def test_oversized_input_is_rejected_before_quota_reservation_or_api_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            with self.assertRaisesRegex(ValueError, "no API request was sent"):
+                _request_one(
+                    client=object(),
+                    essay_id="local-id-1",
+                    essay_text="A sufficiently long essay.",
+                    run_number=1,
+                    config=GeminiConfig(max_input_tokens_per_request=1),
+                    system_instruction="A short instruction.",
+                    prompt_hash="prompt-hash",
+                    fingerprint="fingerprint",
+                    journal_path=Path(temporary_directory) / "requests.jsonl",
+                    quota_journal_path=Path(temporary_directory) / "quota.jsonl",
+                    limiter=None,
+                )
 
     def test_unknown_started_request_requires_explicit_retry(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

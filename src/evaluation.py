@@ -13,7 +13,16 @@ from sklearn.metrics import accuracy_score, f1_score, hamming_loss, precision_sc
 
 
 LABEL_COLUMNS = ("cEXT", "cNEU", "cAGR", "cCON", "cOPN")
-_TRAIT_METRICS = ("accuracy", "precision", "recall", "f1")
+_TRAIT_METRICS = (
+    "accuracy",
+    "precision",
+    "recall",
+    "f1",
+    "negative_f1",
+    "specificity",
+    "balanced_accuracy",
+    "macro_f1",
+)
 
 
 def _ordered_array(values: Any, *, name: str) -> NDArray[Any]:
@@ -219,13 +228,32 @@ def _calculate_metrics(
     for index, label in enumerate(LABEL_COLUMNS):
         trait_true = y_true[:, index]
         trait_pred = y_pred[:, index]
+        true_negative = int(np.count_nonzero((trait_true == 0) & (trait_pred == 0)))
+        false_positive = int(np.count_nonzero((trait_true == 0) & (trait_pred == 1)))
+        specificity = (
+            true_negative / (true_negative + false_positive)
+            if true_negative + false_positive
+            else 0.0
+        )
+        positive_f1 = float(f1_score(trait_true, trait_pred, zero_division=0))
+        negative_f1 = float(
+            f1_score(trait_true, trait_pred, pos_label=0, zero_division=0)
+        )
         per_trait[label] = {
             "accuracy": float(accuracy_score(trait_true, trait_pred)),
             "precision": float(
                 precision_score(trait_true, trait_pred, zero_division=0)
             ),
             "recall": float(recall_score(trait_true, trait_pred, zero_division=0)),
-            "f1": float(f1_score(trait_true, trait_pred, zero_division=0)),
+            "f1": positive_f1,
+            "negative_f1": negative_f1,
+            "specificity": float(specificity),
+            "balanced_accuracy": float(
+                (float(recall_score(trait_true, trait_pred, zero_division=0))
+                 + specificity)
+                / 2
+            ),
+            "macro_f1": float((positive_f1 + negative_f1) / 2),
         }
 
     return {
@@ -234,6 +262,15 @@ def _calculate_metrics(
         "per_trait": per_trait,
         "mean_trait_f1": float(
             np.mean([metrics["f1"] for metrics in per_trait.values()])
+        ),
+        "mean_trait_macro_f1": float(
+            np.mean([metrics["macro_f1"] for metrics in per_trait.values()])
+        ),
+        "mean_trait_specificity": float(
+            np.mean([metrics["specificity"] for metrics in per_trait.values()])
+        ),
+        "mean_trait_balanced_accuracy": float(
+            np.mean([metrics["balanced_accuracy"] for metrics in per_trait.values()])
         ),
         "exact_match_accuracy": float(np.all(y_true == y_pred, axis=1).mean()),
         "hamming_loss": float(hamming_loss(y_true, y_pred)),
@@ -269,7 +306,14 @@ def _bootstrap_intervals(
     }
     aggregate_samples = {
         metric: np.empty(n_resamples, dtype=np.float64)
-        for metric in ("mean_trait_f1", "exact_match_accuracy", "hamming_loss")
+        for metric in (
+            "mean_trait_f1",
+            "mean_trait_macro_f1",
+            "mean_trait_specificity",
+            "mean_trait_balanced_accuracy",
+            "exact_match_accuracy",
+            "hamming_loss",
+        )
     }
 
     for resample_index in range(n_resamples):

@@ -1,0 +1,45 @@
+{
+  "n_essays": 1,
+  "label_order": [
+    "cEXT",
+    "cNEU",
+    "cAGR",
+    "cCON",
+    "cOPN"
+  ],
+  "per_trait": {
+    "cEXT": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "cNEU": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "cAGR": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "cCON": {
+      "accuracy": 1.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "cOPN": {
+      "accuracy": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    }
+  },
+  "mean_trait_f1": 0.6,
+  "exact_match_accuracy": 0.0,
+  "hamming_loss": 0.2
+}

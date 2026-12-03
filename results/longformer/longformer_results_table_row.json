@@ -1,0 +1,25 @@
+{
+  "approach": "Fine-tuned Longformer",
+  "essays_tested": 370,
+  "accuracy_per_trait_EXT_NEU_AGR_CON_OPN": [
+    0.5675675675675675,
+    0.572972972972973,
+    0.5837837837837838,
+    0.5621621621621622,
+    0.6324324324324324
+  ],
+  "f1_per_trait_EXT_NEU_AGR_CON_OPN": [
+    0.6190476190476191,
+    0.5885416666666666,
+    0.6484018264840182,
+    0.595,
+    0.592814371257485
+  ],
+  "mean_trait_f1": 0.6087610966911579,
+  "exact_match_accuracy": 0.07027027027027027,
+  "hamming_loss": 0.41621621621621624,
+  "cost_per_1000_essays": "GPU hourly rate not configured",
+  "estimated_inference_cost_per_1000_usd": null,
+  "inference_gpu": "Tesla T4",
+  "inference_seconds_per_1000_essays": 142.45480639999948
+}

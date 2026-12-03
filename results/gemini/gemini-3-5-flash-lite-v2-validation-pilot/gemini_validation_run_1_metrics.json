@@ -1,0 +1,68 @@
+{
+  "n_essays": 1,
+  "label_order": [
+    "cEXT",
+    "cNEU",
+    "cAGR",
+    "cCON",
+    "cOPN"
+  ],
+  "per_trait": {
+    "cEXT": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "negative_f1": 0.0,
+      "specificity": 0.0,
+      "balanced_accuracy": 0.5,
+      "macro_f1": 0.5
+    },
+    "cNEU": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "negative_f1": 0.0,
+      "specificity": 0.0,
+      "balanced_accuracy": 0.5,
+      "macro_f1": 0.5
+    },
+    "cAGR": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "negative_f1": 0.0,
+      "specificity": 0.0,
+      "balanced_accuracy": 0.5,
+      "macro_f1": 0.5
+    },
+    "cCON": {
+      "accuracy": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "negative_f1": 0.0,
+      "specificity": 0.0,
+      "balanced_accuracy": 0.0,
+      "macro_f1": 0.0
+    },
+    "cOPN": {
+      "accuracy": 0.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "negative_f1": 0.0,
+      "specificity": 0.0,
+      "balanced_accuracy": 0.0,
+      "macro_f1": 0.0
+    }
+  },
+  "mean_trait_f1": 0.6,
+  "mean_trait_macro_f1": 0.3,
+  "mean_trait_specificity": 0.0,
+  "mean_trait_balanced_accuracy": 0.3,
+  "exact_match_accuracy": 0.0,
+  "hamming_loss": 0.4
+}

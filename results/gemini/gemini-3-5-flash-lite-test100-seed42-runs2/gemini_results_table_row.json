@@ -1,0 +1,25 @@
+{
+  "approach": "Prompted Gemini (gemini-3.5-flash-lite; run 1)",
+  "essays_tested": 100,
+  "accuracy_per_trait_EXT_NEU_AGR_CON_OPN": [
+    0.61,
+    0.54,
+    0.65,
+    0.52,
+    0.63
+  ],
+  "f1_per_trait_EXT_NEU_AGR_CON_OPN": [
+    0.688,
+    0.684931506849315,
+    0.7107438016528925,
+    0.2727272727272727,
+    0.7131782945736435
+  ],
+  "mean_trait_f1": 0.6139161751606246,
+  "exact_match_accuracy": 0.04,
+  "hamming_loss": 0.41,
+  "cost_per_1000_essays": "$0.405426 partial observed paid-list-price equivalent; 2 attempt(s) lacked token usage",
+  "inference_seconds_per_1000_essays": 2637.8799590002745,
+  "model": "gemini-3.5-flash-lite",
+  "prompt_hash": "5bef1176a9d7f7cf940b5468e0647ee716634ab71604853844b9093c59e859fc"
+}

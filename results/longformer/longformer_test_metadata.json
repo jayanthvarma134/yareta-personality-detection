@@ -1,0 +1,19 @@
+{
+  "test_csv_sha256": "00a60739ce0912fcc4cd6fd1dd522ac0dc57594dc9cdf97e4128cd720285e1cb",
+  "test_token_lengths": {
+    "essays": 370,
+    "max_length": 4096,
+    "truncated_essays": 0,
+    "p50_tokens": 752.5,
+    "p95_tokens": 1286.3000000000002,
+    "p99_tokens": 1600.41,
+    "max_tokens": 2175
+  },
+  "n_bootstrap": 1000,
+  "inference_seconds": 52.70827836799981,
+  "inference_seconds_per_1000_essays": 142.45480639999948,
+  "inference_gpu": "Tesla T4",
+  "torch_version": "2.14.1+cu130",
+  "transformers_version": "4.57.6",
+  "estimated_inference_cost_per_1000_usd": null
+}

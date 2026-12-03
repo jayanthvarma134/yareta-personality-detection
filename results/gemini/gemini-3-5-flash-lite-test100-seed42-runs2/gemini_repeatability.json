@@ -1,0 +1,13 @@
+{
+  "essays_compared": 100,
+  "exact_five_label_agreement": 1.0,
+  "per_trait_agreement": {
+    "cEXT": 1.0,
+    "cNEU": 1.0,
+    "cAGR": 1.0,
+    "cCON": 1.0,
+    "cOPN": 1.0
+  },
+  "run_1_mean_trait_f1": 0.6139161751606246,
+  "run_2_mean_trait_f1": 0.6139161751606246
+}

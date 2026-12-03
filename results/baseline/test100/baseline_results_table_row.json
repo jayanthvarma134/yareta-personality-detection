@@ -1,0 +1,23 @@
+{
+  "approach": "Baseline (TF-IDF + logistic regression)",
+  "essays_tested": 100,
+  "accuracy_per_trait_EXT_NEU_AGR_CON_OPN": [
+    0.53,
+    0.49,
+    0.55,
+    0.58,
+    0.56
+  ],
+  "f1_per_trait_EXT_NEU_AGR_CON_OPN": [
+    0.6845637583892618,
+    0.4742268041237113,
+    0.7096774193548387,
+    0.6956521739130435,
+    0.6811594202898551
+  ],
+  "mean_trait_f1": 0.6490559152141421,
+  "exact_match_accuracy": 0.04,
+  "hamming_loss": 0.458,
+  "cost_per_1000_essays": "Local CPU; no metered cloud charge",
+  "inference_seconds_per_1000_essays": 1.7831590000423603
+}

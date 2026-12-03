@@ -1,0 +1,30 @@
+{
+  "test_csv_sha256": "00a60739ce0912fcc4cd6fd1dd522ac0dc57594dc9cdf97e4128cd720285e1cb",
+  "test_token_lengths": {
+    "essays": 100,
+    "max_length": 4096,
+    "chunk_stride": 512,
+    "truncated_essays": 0,
+    "windowed_essays": 0,
+    "total_chunks": 100,
+    "max_chunks_per_essay": 1,
+    "p50_tokens": 727.5,
+    "p95_tokens": 1209.6999999999998,
+    "p99_tokens": 1376.2900000000002,
+    "max_tokens": 1405
+  },
+  "classification_thresholds": {
+    "cEXT": 0.5700000000000001,
+    "cNEU": 0.45000000000000007,
+    "cAGR": 0.6,
+    "cCON": 0.48,
+    "cOPN": 0.49
+  },
+  "n_bootstrap": 1000,
+  "inference_seconds": 15.044492687999991,
+  "inference_seconds_per_1000_essays": 150.4449268799999,
+  "inference_gpu": "Tesla T4",
+  "torch_version": "2.14.1+cu130",
+  "transformers_version": "4.57.6",
+  "estimated_inference_cost_per_1000_usd": null
+}

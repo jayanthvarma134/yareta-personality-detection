@@ -1,0 +1,37 @@
+{
+  "pricing_basis": "Standard paid-tier list-price equivalent configured for this experiment; free-tier requests are not billed for tokens. Check current model pricing before execution. The estimate assumes uncached standard-rate input and includes reported thought tokens. Failed calls without usage are excluded, so cost may be understated.",
+  "input_usd_per_million_tokens": 0.3,
+  "output_usd_per_million_tokens": 2.5,
+  "runs": {
+    "1": {
+      "essays": 100,
+      "attempts": 102,
+      "attempts_without_usage": 2,
+      "cost_complete": false,
+      "input_tokens": 99792,
+      "output_tokens": 4242,
+      "thought_tokens": 0,
+      "billable_output_tokens": 4242,
+      "estimated_list_price_usd": 0.0405426,
+      "estimated_list_price_usd_per_1000_essays": 0.405426,
+      "model_call_seconds": 263.78799590002745,
+      "model_call_seconds_per_1000_essays": 2637.8799590002745
+    },
+    "2": {
+      "essays": 100,
+      "attempts": 103,
+      "attempts_without_usage": 3,
+      "cost_complete": false,
+      "input_tokens": 99792,
+      "output_tokens": 4242,
+      "thought_tokens": 0,
+      "billable_output_tokens": 4242,
+      "estimated_list_price_usd": 0.0405426,
+      "estimated_list_price_usd_per_1000_essays": 0.405426,
+      "model_call_seconds": 428.5673150999646,
+      "model_call_seconds_per_1000_essays": 4285.673150999646
+    }
+  },
+  "cost_complete": false,
+  "total_experiment_cost_estimate_usd": 0.0810852
+}

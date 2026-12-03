@@ -1,0 +1,34 @@
+{
+  "experiment_fingerprint": "8ef5af66dcf9553bc51bc079b4d590c1666728819df81f0d5bb29b78a5459cf8",
+  "created_utc": "2026-12-03T14:01:38.547298+00:00",
+  "split": "test",
+  "essays_selected": 100,
+  "selected_ids_sha256": "06a08d0af4cc399ecabc289fc4e4e60329b1dce7d58c609343fa041eaeb5ddf4",
+  "seed": 42,
+  "runs": 1,
+  "model": "gemini-3.5-flash-lite",
+  "prompt_version": "2",
+  "prompt_file_sha256": "6d4b1dd76a31dabdf5e2876df707d2ab3d82db9d00c0c8e8fe35e99eaa4dd182",
+  "prompt_hash": "5aa59f64a8cf130deb07a1b65b236900e80cb5da0d3d6ae17bfbd2b0420b14cf",
+  "generation_config": {
+    "thinking_level": "low",
+    "max_output_tokens": 256,
+    "seed": 42
+  },
+  "input_context_limit_tokens": 1048576,
+  "input_context_safety_budget_tokens": 900000,
+  "quota_budgets": {
+    "requests_per_minute": 12,
+    "estimated_input_tokens_per_minute": 200000,
+    "requests_per_pacific_day": 450
+  },
+  "bootstrap_samples": 1000,
+  "request_timeout_seconds": 120.0,
+  "max_attempts_per_pair": 3,
+  "quota_note": "These are local safety budgets, not a readout of the active Google project quotas. Verify active limits in AI Studio.",
+  "label_semantics_source": "WCPR 2013 dataset guidelines: https://github.com/daureg/wcpr13/blob/master/wcpr13_guidelines.txt (data description and gold-standard label definitions)",
+  "essay_text_sent_to_api": true,
+  "api_method": "models.generate_content",
+  "provider_data_processing": "Subject to Google's current Gemini API terms and selected tier; GenerateContent does not use the Interactions API store flag.",
+  "google_genai_version": "2.34.0"
+}

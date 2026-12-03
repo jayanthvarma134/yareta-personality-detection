@@ -102,7 +102,13 @@ class EvaluateMultilabelTests(unittest.TestCase):
         self.assertAlmostEqual(result["per_trait"]["cNEU"]["precision"], 1.0)
         self.assertAlmostEqual(result["per_trait"]["cNEU"]["recall"], 0.5)
         self.assertAlmostEqual(result["per_trait"]["cNEU"]["f1"], 2 / 3)
+        self.assertAlmostEqual(result["per_trait"]["cNEU"]["negative_f1"], 0.8)
+        self.assertAlmostEqual(result["per_trait"]["cNEU"]["specificity"], 1.0)
+        self.assertAlmostEqual(result["per_trait"]["cNEU"]["balanced_accuracy"], 0.75)
+        self.assertAlmostEqual(result["per_trait"]["cNEU"]["macro_f1"], 11 / 15)
         self.assertAlmostEqual(result["mean_trait_f1"], 23 / 30)
+        self.assertGreaterEqual(result["mean_trait_macro_f1"], 0)
+        self.assertGreaterEqual(result["mean_trait_balanced_accuracy"], 0)
         self.assertEqual(result["exact_match_accuracy"], 0.0)
         self.assertAlmostEqual(result["hamming_loss"], 0.2)
 
